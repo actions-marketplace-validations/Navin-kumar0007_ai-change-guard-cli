@@ -50,6 +50,19 @@ describe("findPromptsInText", () => {
     expect(found[0]!.text).toBe("You write short, friendly replies\nto customer emails for ${company}.");
   });
 
+  it("does not take a JSON-parsed HTTP response as a JSON answer", () => {
+    const code = [
+      "import json, urllib.request",
+      'SYSTEM_PROMPT = """You compress a conversation into a single briefing paragraph for a successor agent."""',
+      "def summarize(body):",
+      '    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})',
+      "    with urllib.request.urlopen(req) as resp:",
+      "        return json.loads(resp.read())",
+    ].join("\n");
+    // A repository that uses AI elsewhere: prompts named like SUMMARY_PROMPT are read from plain files too.
+    expect(findPromptsInText("compact.py", code, { namedOnly: true }).map((p) => p.json)).toEqual([false]);
+  });
+
   it("finds Gemini systemInstruction and reads escapes", () => {
     const code =
       'import { GoogleGenAI } from "@google/genai";\nconst config = { systemInstruction: "You extract orders.\\nReply with JSON only, no prose.", responseMimeType: "application/json" };';

@@ -52,8 +52,12 @@ const JOINED_WITH_CODE = /^\s*\+\s*[A-Za-z_$(]/;
 const USER_SIDE_NAME = /user|human|template|question|query|input|message/i;
 const SYSTEM_NAME = /system|instruction|persona/i;
 
-const JSON_SIGNS =
-  /response_format|json_object|json_schema|responseMimeType|response_mime_type|application\/json|json\.loads\(|JSON\.parse\(|with_structured_output|zodResponseFormat/;
+// The code asks the model for structured output.
+const JSON_REQUEST = /response_format|json_object|json_schema|responseMimeType|response_mime_type|with_structured_output|zodResponseFormat/;
+// The code parses the model's answer as JSON. A bare json.loads(resp.read()) or an application/json header is
+// HTTP plumbing, not a sign the answer must be JSON, so only parses of the answer text count.
+const PARSES_ANSWER =
+  /(?:json\.loads|JSON\.parse)\(\s*[\w.\[\]"']*(?:content|\.text\b|output_text|choices|completion|message|answer|reply|raw|result\[["']response["']\])/;
 
 interface Literal {
   text: string;
@@ -174,7 +178,7 @@ export function findPromptsInText(file: string, content: string, options: { name
     }
   }
   // JSON check: the prompt asks for JSON, or it is the only prompt in a file that parses JSON.
-  const fileParsesJson = JSON_SIGNS.test(content);
+  const fileParsesJson = JSON_REQUEST.test(content) || PARSES_ANSWER.test(content);
   for (const p of found) p.json = /\bjson\b/i.test(p.text) || (fileParsesJson && found.length === 1);
   return found.sort((a, b) => a.line - b.line);
 }

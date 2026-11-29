@@ -26,6 +26,8 @@ import {
   runReplayJob,
   runWatch,
   slackMessage,
+  shareableReplay,
+  shareReplay,
 } from "@ai-changeguard/replay";
 import { addOnlinePackageChecks, buildCheck, buildReport, checkSwitchIds, compareMcp, describeServer, listMcpTools, planPromptEdit, planSwitch, scanDirectory, type Report } from "@ai-changeguard/scanner";
 import { createHash } from "node:crypto";
@@ -75,6 +77,8 @@ export interface RunDeps {
   log: (line: string) => void;
   client?: LlmClient;
   github?: GitHubApi;
+  /** For share-results: true (tests pass their own). */
+  shareFetch?: typeof fetch;
 }
 
 /**
@@ -133,7 +137,7 @@ async function publishCheck({ env, log, github, what, output }: {
 }
 
 /** Runs the Action and returns the process exit code. */
-export async function run({ env, today, log, client, github }: RunDeps): Promise<number> {
+export async function run({ env, today, log, client, github, shareFetch }: RunDeps): Promise<number> {
   const workspace = env.GITHUB_WORKSPACE ?? process.cwd();
   const summary = async (markdown: string) => {
     if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, `${markdown}\n\n`);
@@ -442,6 +446,11 @@ export async function run({ env, today, log, client, github }: RunDeps): Promise
           text: replayCheckText(replay, prUrl),
         },
       });
+    }
+    // Opt-in: anonymous counts only (models, same/changed/broken, kinds of reasons). Never prompts, answers or code.
+    if (oneOf(input("share-results", env) || "false", "share-results", ["true", "false"]) === "true") {
+      const sent = await shareReplay(shareableReplay(replay), shareFetch);
+      log(sent ? "AI Change Guard: shared anonymous replay counts (share-results: true). Thank you." : "::notice::AI Change Guard: could not share the anonymous replay counts; nothing else is affected.");
     }
   }
   return failed ? 1 : 0;

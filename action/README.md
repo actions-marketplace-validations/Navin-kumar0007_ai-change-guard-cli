@@ -168,6 +168,7 @@ How it behaves:
 | `slack-webhook` | | Watch mode: Slack incoming-webhook URL for alerts (from a secret) |
 | `repair` | `false` | When a JSON format breaks, try prompt fixes on the new model and show the one that works |
 | `open-pr` | `false` | After a passing replay, open a pull request that switches the model |
+| `share-results` | `false` | `true` sends anonymous counts from each replay to AI Change Guard: the two model names, how many prompts were same, changed, broken or errored, and how often each kind of reason appeared. Never prompt IDs, prompt text, answers, code or the repository's name. Pooled, they show which switches tend to break what |
 | `github-token` | `github.token` | Token for the pull request |
 
 ## Development

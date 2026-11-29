@@ -31272,6 +31272,39 @@ function savingsCheckText(r) {
   });
 }
 
+// packages/replay/dist/shared.js
+var SHARE_URL = "https://aichangeguard.com/api/replay-stats";
+function shareableReplay(report) {
+  const reasons = {};
+  for (const item2 of report.items) {
+    for (const code3 of new Set(item2.reasons.map((r) => r.code)))
+      reasons[code3] = (reasons[code3] ?? 0) + 1;
+  }
+  return {
+    v: 1,
+    oldModel: report.oldModel,
+    newModel: report.newModel,
+    runs: report.runs,
+    prompts: report.items.length,
+    totals: { same: report.totals.same, changed: report.totals.changed, broken: report.totals.broken, error: report.totals.error },
+    reasons,
+    rerouted: report.reroutes.length > 0
+  };
+}
+async function shareReplay(summary, fetchFn = fetch, url2 = SHARE_URL) {
+  try {
+    const res = await fetchFn(url2, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(summary),
+      signal: AbortSignal.timeout(5e3)
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 // packages/scanner/dist/detect.js
 var NOT_MODELS = /* @__PURE__ */ new Set(["claude-code", "claude-desktop", "gemini-cli", "gemini-code-assist"]);
 var GATEWAY_PLATFORMS = {
@@ -33885,7 +33918,7 @@ async function publishCheck({ env, log, github, what, output }) {
     log(`::notice::AI Change Guard: could not save the ${what} as a check run (${hint}).`);
   }
 }
-async function run({ env, today, log, client, github }) {
+async function run({ env, today, log, client, github, shareFetch }) {
   const workspace = env.GITHUB_WORKSPACE ?? process.cwd();
   const summary = async (markdown) => {
     if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, `${markdown}
@@ -34179,6 +34212,10 @@ ${check2.summary}`);
           text: replayCheckText(replay, prUrl)
         }
       });
+    }
+    if (oneOf(input("share-results", env) || "false", "share-results", ["true", "false"]) === "true") {
+      const sent = await shareReplay(shareableReplay(replay), shareFetch);
+      log(sent ? "AI Change Guard: shared anonymous replay counts (share-results: true). Thank you." : "::notice::AI Change Guard: could not share the anonymous replay counts; nothing else is affected.");
     }
   }
   return failed ? 1 : 0;

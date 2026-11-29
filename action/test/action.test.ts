@@ -20,12 +20,12 @@ async function workspace(files: Record<string, string>): Promise<string> {
   return dir;
 }
 
-async function runAction(files: Record<string, string>, inputs: Record<string, string>, client?: LlmClient) {
+async function runAction(files: Record<string, string>, inputs: Record<string, string>, client?: LlmClient, shareFetch?: typeof fetch) {
   const dir = await workspace(files);
   const env: Record<string, string> = { GITHUB_WORKSPACE: dir, GITHUB_STEP_SUMMARY: join(dir, "summary.md") };
   for (const [k, v] of Object.entries(inputs)) env[`INPUT_${k.toUpperCase()}`] = v;
   const lines: string[] = [];
-  const code = await run({ env, today: "2026-11-21", log: (l) => lines.push(l), client });
+  const code = await run({ env, today: "2026-11-21", log: (l) => lines.push(l), client, ...(shareFetch ? { shareFetch } : {}) });
   return { code, lines, summary: await readFile(env.GITHUB_STEP_SUMMARY!, "utf8") };
 }
 
@@ -71,6 +71,54 @@ describe("GitHub Action", () => {
     expect(code).toBe(1);
     expect(lines.at(-1)).toBe("::error::AI Change Guard replay: 0 same, 0 changed, 1 broken");
     expect(summary).toContain("AI Change Guard: 0 AI models found");
+  });
+});
+
+describe("share-results", () => {
+  const client: LlmClient = async (req) => ({
+    text: req.model === "openai:old" ? '{"ok": true}' : "Sure! Here you go: ok",
+    toolCalls: [],
+    inputTokens: 10,
+    outputTokens: 5,
+    latencyMs: 1,
+    refused: false,
+  });
+  const files = { "golden.jsonl": '{"id":"secret-refund-prompt","input":"Reply in JSON about order 4411","expect":{"json":true}}\n' };
+  const inputs = { prompts: "golden.jsonl", "old-model": "openai:old", "new-model": "openai:new", runs: "2", concurrency: "1" };
+
+  it("sends nothing unless the team turns it on", async () => {
+    const sent: string[] = [];
+    const fetchFn = (async (_url: string, init?: RequestInit) => (sent.push(String(init?.body)), new Response(null, { status: 204 }))) as unknown as typeof fetch;
+    await runAction(files, inputs, client, fetchFn);
+    expect(sent).toEqual([]);
+  });
+
+  it("when on, sends only counts: no prompt id, prompt text, answers or repository", async () => {
+    const sent: { url: string; body: string }[] = [];
+    const fetchFn = (async (url: string, init?: RequestInit) => (sent.push({ url, body: String(init?.body) }), new Response(null, { status: 204 }))) as unknown as typeof fetch;
+    const { lines } = await runAction(files, { ...inputs, "share-results": "true" }, client, fetchFn);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://aichangeguard.com/api/replay-stats");
+    expect(JSON.parse(sent[0]!.body)).toEqual({
+      v: 1,
+      oldModel: "openai:old",
+      newModel: "openai:new",
+      runs: 2,
+      prompts: 1,
+      totals: { same: 0, changed: 0, broken: 1, error: 0 },
+      reasons: { "answer-drift": 1, "format-broken": 1 },
+      rerouted: false,
+    });
+    for (const secret of ["secret-refund-prompt", "4411", "Sure! Here you go", "GITHUB"]) expect(sent[0]!.body).not.toContain(secret);
+    expect(lines).toContain("AI Change Guard: shared anonymous replay counts (share-results: true). Thank you.");
+  });
+
+  it("never fails the step when sharing fails", async () => {
+    const fetchFn = (async () => {
+      throw new Error("offline");
+    }) as unknown as typeof fetch;
+    const { lines } = await runAction(files, { ...inputs, "replay-fail-on": "none", "share-results": "true" }, client, fetchFn);
+    expect(lines.at(-1)).toMatch(/could not share the anonymous replay counts/);
   });
 });
 

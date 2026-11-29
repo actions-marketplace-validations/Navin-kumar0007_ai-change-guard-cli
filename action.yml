@@ -68,6 +68,9 @@ inputs:
   calls-per-month:
     description: "Your monthly calls to old-model, to show the monthly saving in the savings or prompt slimming card."
     default: ""
+  share-results:
+    description: "true sends anonymous counts from each replay to AI Change Guard: the two model names, how many prompts were same, changed, broken or errored, and how often each kind of reason appeared. Never prompt IDs, prompt text, answers, code or the repository's name. Pooled, they show which model switches tend to break what. Off unless you set it."
+    default: "false"
   open-pr:
     description: "After a replay that passes, open a pull request that switches old-model to new-model, with the replay report as proof (true or false). Runs on the default branch only; needs contents: write and pull-requests: write."
     default: "false"

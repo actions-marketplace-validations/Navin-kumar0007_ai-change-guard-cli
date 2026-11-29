@@ -10,6 +10,10 @@ import { walk } from "./walk.js";
  *   - system arguments and keys:             system="...", "instructions": "...", systemInstruction: "..."
  * Strings may span lines (Python triple quotes, JS template literals) and may be joined from
  * several literals ("a" + "b", or Python's adjacent "a" "b").
+ *
+ * Many apps keep prompts in their own modules and call the model through a wrapper, so the file with the prompt
+ * never imports an AI SDK. When the folder uses an AI SDK somewhere, such files are read too, but only for
+ * variables clearly named as system prompts (SYSTEM_PROMPT, TRIAGE_SYSTEM_PROMPT, systemPrompt, ..._INSTRUCTIONS).
  */
 export interface FoundPrompt {
   file: string;
@@ -137,15 +141,20 @@ function lineIndex(content: string): (offset: number) => number {
   };
 }
 
-export function findPromptsInText(file: string, content: string): FoundPrompt[] {
-  if (!isAiContent(content)) return [];
+/** A variable name that can only mean a system prompt, for files that don't call an AI SDK themselves. */
+const CLEARLY_SYSTEM = /system_?prompt|system_?instructions?|_system$|^system$/i;
+
+export function findPromptsInText(file: string, content: string, options: { namedOnly?: boolean } = {}): FoundPrompt[] {
+  const namedOnly = !isAiContent(content);
+  if (namedOnly && !options.namedOnly) return [];
   const lineAt = lineIndex(content);
   const goRaw = file.endsWith(".go");
   const found: FoundPrompt[] = [];
   const seen = new Set<number>();
-  for (const re of STARTS) {
+  for (const re of namedOnly ? STARTS.slice(0, 1) : STARTS) {
     for (const m of content.matchAll(re)) {
       const name = m[1]!;
+      if (namedOnly && !CLEARLY_SYSTEM.test(name)) continue;
       const prefix = m[2]!;
       const quote = m[3]!;
       const open = m.index + m[0].length;
@@ -172,13 +181,18 @@ export function findPromptsInText(file: string, content: string): FoundPrompt[] 
 
 /** System prompts across a folder, each text once (the first place it appears). */
 export async function findPrompts(root: string): Promise<FoundPrompt[]> {
-  const out: FoundPrompt[] = [];
-  const texts = new Set<string>();
+  const files: { rel: string; content: string }[] = [];
   for await (const file of walk(root)) {
     if (file.kind !== "code") continue;
     if ((await stat(file.path)).size > MAX_FILE_BYTES) continue;
-    const content = await readFile(file.path, "utf8");
-    for (const p of findPromptsInText(file.rel, content)) {
+    files.push({ rel: file.rel, content: await readFile(file.path, "utf8") });
+  }
+  // Clearly named prompts in other files count only when this folder calls an AI model somewhere.
+  const usesAi = files.some((f) => isAiContent(f.content));
+  const out: FoundPrompt[] = [];
+  const texts = new Set<string>();
+  for (const file of files) {
+    for (const p of findPromptsInText(file.rel, file.content, { namedOnly: usesAi })) {
       if (texts.has(p.text)) continue;
       texts.add(p.text);
       out.push(p);

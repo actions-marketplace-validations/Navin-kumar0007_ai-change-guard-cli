@@ -32577,16 +32577,20 @@ function lineIndex(content) {
     return lo + 1;
   };
 }
-function findPromptsInText(file, content) {
-  if (!isAiContent(content))
+var CLEARLY_SYSTEM = /system_?prompt|system_?instructions?|_system$|^system$/i;
+function findPromptsInText(file, content, options = {}) {
+  const namedOnly = !isAiContent(content);
+  if (namedOnly && !options.namedOnly)
     return [];
   const lineAt = lineIndex(content);
   const goRaw = file.endsWith(".go");
   const found = [];
   const seen = /* @__PURE__ */ new Set();
-  for (const re of STARTS) {
+  for (const re of namedOnly ? STARTS.slice(0, 1) : STARTS) {
     for (const m of content.matchAll(re)) {
       const name = m[1];
+      if (namedOnly && !CLEARLY_SYSTEM.test(name))
+        continue;
       const prefix = m[2];
       const quote = m[3];
       const open2 = m.index + m[0].length;

@@ -30228,6 +30228,7 @@ function judgeItem(item2, records, options = {}) {
     add("calls-failing", "broken", `${newErrors} of ${newRecords.length} calls to the new model failed: ${firstError(newRecords)}`);
   }
   const threshold = atLeast(newOk.length, share);
+  const worseShare = (newBadCount, newTotal, oldBadCount, oldTotal) => newBadCount * oldTotal > oldBadCount * newTotal;
   const expect = item2.expect;
   if (expect?.json || expect?.schema) {
     const problem = (r) => {
@@ -30238,7 +30239,7 @@ function judgeItem(item2, records, options = {}) {
     };
     const newBad = count(newOk, (r) => problem(r) !== null);
     const oldBad = count(oldOk, (r) => problem(r) !== null);
-    if (newBad >= threshold && newBad > oldBad) {
+    if (newBad >= threshold && worseShare(newBad, newOk.length, oldBad, oldOk.length)) {
       const example = newOk.map(problem).find((p) => p !== null);
       add("format-broken", "broken", `${newBad} of ${newOk.length} new answers fail the expected ${expect.schema ? "JSON schema" : "JSON format"} (old: ${oldBad} of ${oldOk.length}). First problem: ${example}`);
     }
@@ -30247,7 +30248,7 @@ function judgeItem(item2, records, options = {}) {
     const wrong = (r) => !r.toolCalls.some((c) => c.name === expect.tool);
     const newWrong = count(newOk, wrong);
     const oldWrong = count(oldOk, wrong);
-    if (newWrong >= threshold && newWrong > oldWrong) {
+    if (newWrong >= threshold && worseShare(newWrong, newOk.length, oldWrong, oldOk.length)) {
       add("tool-change", "broken", `${newWrong} of ${newOk.length} new answers don't call ${expect.tool} (old: ${oldWrong} of ${oldOk.length})`);
     }
   } else if (item2.tools?.length) {
@@ -30262,7 +30263,7 @@ function judgeItem(item2, records, options = {}) {
     const missing = (r) => r.toolCalls.some((c) => missingRequiredArg(item2, c));
     const newMissing = count(newOk, missing);
     const oldMissing = count(oldOk, missing);
-    if (newMissing >= threshold && newMissing > oldMissing) {
+    if (newMissing >= threshold && worseShare(newMissing, newOk.length, oldMissing, oldOk.length)) {
       add("tool-args-missing", "broken", `${newMissing} of ${newOk.length} new tool calls miss a required argument (old: ${oldMissing} of ${oldOk.length})`);
     }
   }
@@ -30271,7 +30272,7 @@ function judgeItem(item2, records, options = {}) {
     const lacks = (r) => wanted.some((s) => !r.text.toLowerCase().includes(s.toLowerCase()));
     const newLacks = count(newOk, lacks);
     const oldLacks = count(oldOk, lacks);
-    if (newLacks >= threshold && newLacks > oldLacks) {
+    if (newLacks >= threshold && worseShare(newLacks, newOk.length, oldLacks, oldOk.length)) {
       add("missing-text", "broken", `${newLacks} of ${newOk.length} new answers miss required text: ${wanted.join(", ")} (old: ${oldLacks} of ${oldOk.length})`);
     }
   }
@@ -32496,7 +32497,8 @@ var NEXT_LITERAL = new RegExp(String.raw`^\s*(\+)?\s*` + OPEN);
 var JOINED_WITH_CODE = /^\s*\+\s*[A-Za-z_$(]/;
 var USER_SIDE_NAME = /user|human|template|question|query|input|message/i;
 var SYSTEM_NAME = /system|instruction|persona/i;
-var JSON_SIGNS = /response_format|json_object|json_schema|responseMimeType|response_mime_type|application\/json|json\.loads\(|JSON\.parse\(|with_structured_output|zodResponseFormat/;
+var JSON_REQUEST = /response_format|json_object|json_schema|responseMimeType|response_mime_type|with_structured_output|zodResponseFormat/;
+var PARSES_ANSWER = /(?:json\.loads|JSON\.parse)\(\s*[\w.\[\]"']*(?:content|\.text\b|output_text|choices|completion|message|answer|reply|raw|result\[["']response["']\])/;
 function readLiteral(content, start, quote, raw) {
   const multi = quote.length === 3 || quote === "`";
   let i = start;
@@ -32614,7 +32616,7 @@ function findPromptsInText(file, content, options = {}) {
       found.push(prompt);
     }
   }
-  const fileParsesJson = JSON_SIGNS.test(content);
+  const fileParsesJson = JSON_REQUEST.test(content) || PARSES_ANSWER.test(content);
   for (const p of found)
     p.json = /\bjson\b/i.test(p.text) || fileParsesJson && found.length === 1;
   return found.sort((a, b) => a.line - b.line);

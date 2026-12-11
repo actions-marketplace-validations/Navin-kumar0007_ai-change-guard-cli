@@ -131,7 +131,7 @@ jobs:
 
 Also turn on **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
 
-Every replay is also saved as a check run named **AI Change Guard model switch** on the commit (title such as "45 same · 3 changed · 2 broken"), which is where the [AI Change Guard dashboard](https://ai-change-guard.vercel.app/dashboard) reads its migration report. It needs `checks: write`; without it the Action says so in a notice and carries on.
+Every replay is also saved as a check run named **AI Change Guard model switch** on the commit (title such as "45 same · 3 changed · 2 broken"), which is where the [AI Change Guard dashboard](https://aichangeguard.com/dashboard) reads its migration report. The nightly watch and Money-Finder save theirs too (**AI Change Guard nightly watch**, **AI Change Guard Money-Finder**), shown on the dashboard as last night's result and the savings card. It needs `checks: write`; without it the Action says so in a notice and carries on.
 
 How it behaves:
 
@@ -168,6 +168,7 @@ How it behaves:
 | `slack-webhook` | | Watch mode: Slack incoming-webhook URL for alerts (from a secret) |
 | `repair` | `false` | When a JSON format breaks, try prompt fixes on the new model and show the one that works |
 | `open-pr` | `false` | After a passing replay, open a pull request that switches the model |
+| `share-results` | `false` | `true` sends anonymous counts from each replay to AI Change Guard: the two model names, how many prompts were same, changed, broken or errored, and how often each kind of reason appeared. Never prompt IDs, prompt text, answers, code or the repository's name. Pooled, they show which switches tend to break what |
 | `github-token` | `github.token` | Token for the pull request |
 
 ## Development

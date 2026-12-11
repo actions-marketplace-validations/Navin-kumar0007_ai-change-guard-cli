@@ -106,6 +106,17 @@ describe("judgeItem", () => {
     expect(alreadyFlaky.reasons.some((r) => r.code === "format-broken")).toBe(false);
   });
 
+  it("compares shares, not counts, when an old call failed", () => {
+    // The old model never returned JSON either (2 of 2 answers); one old call errored. 3 of 3 new is not worse.
+    const prose = () => reply("The prior agent profiled the app and found a slow query.");
+    const result = judgeItem(item({ expect: { json: true } }), records("p1", [prose(), new Error("HTTP 503"), prose()], [prose(), prose(), prose()]));
+    expect(result.reasons.some((r) => r.code === "format-broken")).toBe(false);
+    // A real break still shows: 1 bad of 2 old against 3 bad of 3 new.
+    const good = () => reply('{"total": 5}');
+    const worse = judgeItem(item({ expect: { json: true } }), records("p1", [good(), new Error("HTTP 503"), prose()], [prose(), prose(), prose()]));
+    expect(worse.reasons.some((r) => r.code === "format-broken")).toBe(true);
+  });
+
   it("flags a changed tool call and missing required arguments", () => {
     const tools = [
       { name: "refund", parameters: { type: "object", required: ["order_id"] } },

@@ -120,6 +120,9 @@ export function judgeItem(item: GoldenItem, records: RunRecord[], options: Judge
   }
 
   const threshold = atLeast(newOk.length, share);
+  // Compare shares, not counts: when an old call failed, 3 bad of 3 new is no worse than 2 bad of 2 old.
+  const worseShare = (newBadCount: number, newTotal: number, oldBadCount: number, oldTotal: number) =>
+    newBadCount * oldTotal > oldBadCount * newTotal;
   const expect = item.expect;
 
   if (expect?.json || expect?.schema) {
@@ -130,7 +133,7 @@ export function judgeItem(item: GoldenItem, records: RunRecord[], options: Judge
     };
     const newBad = count(newOk, (r) => problem(r) !== null);
     const oldBad = count(oldOk, (r) => problem(r) !== null);
-    if (newBad >= threshold && newBad > oldBad) {
+    if (newBad >= threshold && worseShare(newBad, newOk.length, oldBad, oldOk.length)) {
       const example = newOk.map(problem).find((p) => p !== null);
       add(
         "format-broken",
@@ -144,7 +147,7 @@ export function judgeItem(item: GoldenItem, records: RunRecord[], options: Judge
     const wrong = (r: LlmResponse) => !r.toolCalls.some((c) => c.name === expect.tool);
     const newWrong = count(newOk, wrong);
     const oldWrong = count(oldOk, wrong);
-    if (newWrong >= threshold && newWrong > oldWrong) {
+    if (newWrong >= threshold && worseShare(newWrong, newOk.length, oldWrong, oldOk.length)) {
       add("tool-change", "broken", `${newWrong} of ${newOk.length} new answers don't call ${expect.tool} (old: ${oldWrong} of ${oldOk.length})`);
     }
   } else if (item.tools?.length) {
@@ -160,7 +163,7 @@ export function judgeItem(item: GoldenItem, records: RunRecord[], options: Judge
     const missing = (r: LlmResponse) => r.toolCalls.some((c) => missingRequiredArg(item, c));
     const newMissing = count(newOk, missing);
     const oldMissing = count(oldOk, missing);
-    if (newMissing >= threshold && newMissing > oldMissing) {
+    if (newMissing >= threshold && worseShare(newMissing, newOk.length, oldMissing, oldOk.length)) {
       add("tool-args-missing", "broken", `${newMissing} of ${newOk.length} new tool calls miss a required argument (old: ${oldMissing} of ${oldOk.length})`);
     }
   }
@@ -170,7 +173,7 @@ export function judgeItem(item: GoldenItem, records: RunRecord[], options: Judge
     const lacks = (r: LlmResponse) => wanted.some((s) => !r.text.toLowerCase().includes(s.toLowerCase()));
     const newLacks = count(newOk, lacks);
     const oldLacks = count(oldOk, lacks);
-    if (newLacks >= threshold && newLacks > oldLacks) {
+    if (newLacks >= threshold && worseShare(newLacks, newOk.length, oldLacks, oldOk.length)) {
       add("missing-text", "broken", `${newLacks} of ${newOk.length} new answers miss required text: ${wanted.join(", ")} (old: ${oldLacks} of ${oldOk.length})`);
     }
   }

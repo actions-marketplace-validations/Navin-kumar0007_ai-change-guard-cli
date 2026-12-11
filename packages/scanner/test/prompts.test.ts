@@ -50,6 +50,19 @@ describe("findPromptsInText", () => {
     expect(found[0]!.text).toBe("You write short, friendly replies\nto customer emails for ${company}.");
   });
 
+  it("does not take a JSON-parsed HTTP response as a JSON answer", () => {
+    const code = [
+      "import json, urllib.request",
+      'SYSTEM_PROMPT = """You compress a conversation into a single briefing paragraph for a successor agent."""',
+      "def summarize(body):",
+      '    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})',
+      "    with urllib.request.urlopen(req) as resp:",
+      "        return json.loads(resp.read())",
+    ].join("\n");
+    // A repository that uses AI elsewhere: prompts named like SUMMARY_PROMPT are read from plain files too.
+    expect(findPromptsInText("compact.py", code, { namedOnly: true }).map((p) => p.json)).toEqual([false]);
+  });
+
   it("finds Gemini systemInstruction and reads escapes", () => {
     const code =
       'import { GoogleGenAI } from "@google/genai";\nconst config = { systemInstruction: "You extract orders.\\nReply with JSON only, no prose.", responseMimeType: "application/json" };';
@@ -62,6 +75,23 @@ describe("findPromptsInText", () => {
     const ai = ["import openai", 'prompt = f"Summarize this ticket for the support team: {ticket}"', 'system = "Be brief."'].join("\n");
     expect(findPromptsInText("a.py", ai)).toEqual([]);
     expect(findPromptsInText("b.py", 'SYSTEM_PROMPT = "You are a helpful assistant that answers billing questions."')).toEqual([]);
+  });
+
+  it("reads clearly named system prompts in files that call the model through a wrapper", () => {
+    const news = 'SYSTEM_PROMPT = (\n    "You are a financial news classifier. For each article, "\n    "return JSON with sentiment and relevance."\n)\n';
+    const triage = 'TRIAGE_SYSTEM_PROMPT = """\\\nYou are a security vulnerability triager. You are given a candidate finding \\\nand its callers.\n"""\n';
+    const other = 'SUMMARY_PROMPT = "Summarize the following article for a busy reader please."\nGREETING = "Hello there, how can I help you today with your account?"\n';
+    // Without the folder-level hint nothing changes: a file with no AI SDK gives nothing.
+    expect(findPromptsInText("news.py", news)).toEqual([]);
+    expect(findPromptsInText("news.py", news, { namedOnly: true })).toEqual([
+      expect.objectContaining({ name: "SYSTEM_PROMPT", line: 1, json: true, text: "You are a financial news classifier. For each article, return JSON with sentiment and relevance." }),
+    ]);
+    expect(findPromptsInText("triager.py", triage, { namedOnly: true })[0]).toMatchObject({
+      name: "TRIAGE_SYSTEM_PROMPT",
+      text: "You are a security vulnerability triager. You are given a candidate finding and its callers.",
+    });
+    // Only names that can only mean a system prompt: not a summary prompt or a greeting.
+    expect(findPromptsInText("other.py", other, { namedOnly: true })).toEqual([]);
   });
 
   it("recognises the google-genai import style `from google import genai`", () => {
